@@ -17,7 +17,11 @@ class MySqlRepository implements Repository
     /** @var class-string<Entity> */
     protected string $entityClass;
 
-    /** @var array */
+    /**
+     * Only ever written to by withConstraint(), on a clone.
+     *
+     * @var array<int, array{attribute: string, operator: string, value: mixed}>
+     */
     protected array $constraints = [];
 
     /**
@@ -80,9 +84,11 @@ class MySqlRepository implements Repository
 
         $columnsString = implode(', ', $columns);
 
-        $statement = $this->database->prepare("UPDATE {$this->table} SET {$columnsString} WHERE {$primaryKeyColumn} = :{$primaryKey}");
+        $constraintsString = $this->constraintsToSql();
 
-        return $statement->execute($values);
+        $statement = $this->database->prepare("UPDATE {$this->table} SET {$columnsString} WHERE {$primaryKeyColumn} = :{$primaryKey}" . ($constraintsString ? " AND {$constraintsString}" : ''));
+
+        return $statement->execute($values + $this->constraintParameters());
     }
 
     /**
@@ -113,7 +119,7 @@ class MySqlRepository implements Repository
 
         return $statement->execute([
             ':' . $primaryKey => $entity->getAttribute($primaryKey),
-        ]);
+        ] + $this->constraintParameters());
     }
 
     /**
@@ -133,7 +139,7 @@ class MySqlRepository implements Repository
         $statement->execute([
             ':limit' => $perPage,
             ':offset' => $offset,
-        ]);
+        ] + $this->constraintParameters());
 
         return $statement->fetchAll($this->entityClass);
     }
@@ -152,37 +158,33 @@ class MySqlRepository implements Repository
         $statement = $this->database->prepare("SELECT * FROM {$this->table} WHERE {$primaryKeyColumn} = :{$primaryKey}" . ($constraintsString ? " AND {$constraintsString}" : ''));
         $statement->execute([
             ':' . $primaryKey => $id,
-        ]);
+        ] + $this->constraintParameters());
 
         return $statement->fetch($this->entityClass);
     }
 
     /**
+     * Returns a copy of this repository with an additional constraint applied. This repository is left untouched.
+     *
+     * Intentionally not public: expose constraints as named methods on the concrete repository instead
+     * (see BidRepository::forItem()), so attributes and operators never come from the caller.
+     *
      * @param string $attribute
      * @param string $operator
      * @param mixed $value
-     * @deprecated Constraints are vulnerable to SQL injection attacks.
+     * @return static
      */
-    public function constrain(string $attribute, string $operator, mixed $value): int
+    protected function withConstraint(string $attribute, string $operator, mixed $value): static
     {
-        $id = count($this->constraints) - 1;
+        $clone = clone $this;
 
-        $this->constraints[$id] = [
+        $clone->constraints[] = [
             'attribute' => $attribute,
             'operator' => $operator,
             'value' => $value,
         ];
 
-        return $id;
-    }
-
-    /**
-     * @param int $id
-     * @return void
-     */
-    public function removeConstraint(int $id): void
-    {
-        unset($this->constraints[$id]);
+        return $clone;
     }
 
     /**
@@ -192,15 +194,30 @@ class MySqlRepository implements Repository
     {
         $sql = [];
 
-        foreach ($this->constraints as $constraint) {
+        foreach ($this->constraints as $index => $constraint) {
             $sql[] = sprintf(
-                '%s %s %s',
+                '`%s`.`%s` %s :constraint_%d',
+                $this->table,
                 snake_case($constraint['attribute']),
                 $constraint['operator'],
-                $constraint['value'],
+                $index,
             );
         }
 
         return implode(' AND ', $sql);
+    }
+
+    /**
+     * @return array<string, mixed> Values for the placeholders in constraintsToSql().
+     */
+    protected function constraintParameters(): array
+    {
+        $parameters = [];
+
+        foreach ($this->constraints as $index => $constraint) {
+            $parameters[':constraint_' . $index] = $constraint['value'];
+        }
+
+        return $parameters;
     }
 }

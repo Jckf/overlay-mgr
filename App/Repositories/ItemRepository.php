@@ -32,7 +32,7 @@ class ItemRepository extends MySqlRepository
         $statement->execute([
             ':limit' => $perPage,
             ':offset' => $offset,
-        ]);
+        ] + $this->constraintParameters());
 
         return $statement->fetchAll($this->entityClass);
     }
@@ -51,7 +51,7 @@ class ItemRepository extends MySqlRepository
         $statement = $this->database->prepare("SELECT `{$this->table}`.*, MAX(`bids`.`amount`) AS `current_bid` FROM `{$this->table}` LEFT OUTER JOIN `bids` ON `{$this->table}`.`{$primaryKeyColumn}` = `bids`.`item_id` WHERE `{$this->table}`.`{$primaryKeyColumn}` = :{$primaryKey}" . ($constraintsString ? " AND {$constraintsString}" : '') . " GROUP BY `{$this->table}`.`{$primaryKeyColumn}`");
         $statement->execute([
             ':' . $primaryKey => $id,
-        ]);
+        ] + $this->constraintParameters());
 
         return $statement->fetch($this->entityClass);
     }
@@ -70,7 +70,7 @@ class ItemRepository extends MySqlRepository
         $statement = $this->database->prepare("SELECT `{$this->table}`.*, MAX(`bids`.`amount`) AS `current_bid` FROM `{$this->table}` LEFT OUTER JOIN `bids` ON `{$this->table}`.`{$primaryKeyColumn}` = `bids`.`item_id` WHERE `{$this->table}`.`key` = :key" . ($constraintsString ? " AND {$constraintsString}" : '') . " GROUP BY `{$this->table}`.`{$primaryKeyColumn}`");
         $statement->execute([
             ':key' => $key,
-        ]);
+        ] + $this->constraintParameters());
 
         return $statement->fetch($this->entityClass) ?: null;
     }
