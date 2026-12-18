@@ -6,3 +6,8 @@
 /.dockerignore
 /docker-compose.yml
 /*.dockerfile
+
+# Tests
+/tests
+/phpunit.xml
+/.phpunit.cache
